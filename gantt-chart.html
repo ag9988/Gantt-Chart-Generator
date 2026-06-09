@@ -1,0 +1,1221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gantt Chart</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gantt">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" id="app-icon">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#000;
+  --surface:#1c1c1e;
+  --surface2:#2c2c2e;
+  --surface3:#3a3a3c;
+  --sep:rgba(84,84,88,0.65);
+  --accent:#ff9f0a;
+  --text2:rgba(235,235,245,0.6);
+  --text3:rgba(235,235,245,0.3);
+  --green:#32d74b;
+  --blue:#0a84ff;
+  --red:#ff453a;
+}
+html,body{height:100%;background:var(--bg);color:#fff;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',sans-serif;-webkit-tap-highlight-color:transparent}
+
+/* ── HEADER ── */
+#header{
+  position:sticky;top:0;z-index:200;
+  display:flex;align-items:center;gap:10px;
+  padding:14px 20px;
+  background:rgba(28,28,30,0.85);
+  backdrop-filter:saturate(180%) blur(20px);
+  -webkit-backdrop-filter:saturate(180%) blur(20px);
+  border-bottom:0.5px solid var(--sep);
+  flex-wrap:wrap;
+}
+#header h1{font-size:17px;font-weight:700;letter-spacing:-0.3px;margin-right:auto}
+.btn{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:7px 14px;border-radius:20px;border:none;cursor:pointer;
+  font-size:13px;font-weight:500;font-family:inherit;
+  transition:opacity .15s,transform .1s;user-select:none;
+}
+.btn:active{transform:scale(.95);opacity:.8}
+.btn-accent{background:var(--accent);color:#000}
+.btn-ghost{background:var(--surface2);color:#fff}
+.btn-danger{background:var(--red);color:#fff}
+.btn-sm{padding:5px 10px;font-size:12px;border-radius:14px}
+
+/* unit pills */
+#unit-pills{display:flex;gap:4px;background:var(--surface2);border-radius:10px;padding:3px}
+.unit-pill{
+  padding:5px 12px;border-radius:8px;border:none;
+  font-size:12px;font-weight:500;font-family:inherit;cursor:pointer;
+  color:var(--text2);background:transparent;transition:background .2s,color .2s;
+}
+.unit-pill.active{background:var(--surface3);color:#fff}
+
+/* export wrapper */
+#export-wrap{position:relative}
+#export-menu{
+  display:none;position:absolute;top:calc(100% + 6px);right:0;
+  background:var(--surface);border:0.5px solid var(--sep);border-radius:12px;
+  overflow:hidden;min-width:140px;z-index:300;
+  box-shadow:0 8px 32px rgba(0,0,0,.6);
+}
+#export-menu.open{display:block}
+.export-item{
+  display:flex;align-items:center;gap:8px;
+  padding:11px 16px;font-size:14px;cursor:pointer;
+  transition:background .15s;
+}
+.export-item:hover{background:var(--surface2)}
+.export-item:not(:last-child){border-bottom:0.5px solid var(--sep)}
+
+/* ── EMPTY STATE ── */
+#empty{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:12px;min-height:60vh;color:var(--text2);text-align:center;padding:40px;
+}
+#empty p{font-size:15px}
+
+/* ── CHART LAYOUT ── */
+#chart-wrap{display:flex;flex-direction:column;min-height:calc(100vh - 60px)}
+#chart-scroll-area{display:flex;flex:1;overflow:hidden}
+
+/* Left label column */
+#label-col{
+  flex-shrink:0;width:220px;
+  border-right:0.5px solid var(--sep);
+  display:flex;flex-direction:column;
+}
+#label-header{
+  height:44px;flex-shrink:0;
+  display:flex;align-items:center;padding:0 16px;
+  border-bottom:0.5px solid var(--sep);
+  font-size:11px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--text2);
+}
+
+/* Right timeline area */
+#timeline-area{flex:1;overflow-x:auto;overflow-y:hidden;position:relative}
+#timeline-inner{display:flex;flex-direction:column;min-width:max-content}
+
+/* Column headers */
+#col-headers{
+  height:44px;flex-shrink:0;display:grid;
+  border-bottom:0.5px solid var(--sep);
+  position:sticky;top:0;z-index:10;
+  background:rgba(28,28,30,.9);
+  backdrop-filter:blur(10px);
+}
+.col-hdr{
+  display:flex;align-items:center;justify-content:center;
+  font-size:11px;font-weight:600;color:var(--text2);
+  border-right:0.5px solid var(--sep);padding:0 4px;
+  white-space:nowrap;
+}
+.col-hdr.today-col{color:var(--accent)}
+
+/* Rows */
+#rows-wrap{display:flex;overflow-y:auto;flex:1}
+#label-rows{width:220px;flex-shrink:0;border-right:0.5px solid var(--sep)}
+#timeline-rows{flex:1;min-width:max-content}
+
+.row-label{
+  height:48px;display:flex;align-items:center;
+  padding:0 8px 0 12px;gap:6px;
+  border-bottom:0.5px solid var(--sep);
+  font-size:13px;
+}
+.row-label.substep{padding-left:28px;background:rgba(255,255,255,.02)}
+.row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text}
+.row-name:focus{outline:none;color:var(--accent)}
+.expand-btn,.row-act{
+  flex-shrink:0;width:22px;height:22px;border-radius:6px;
+  border:none;background:transparent;color:var(--text2);
+  font-size:11px;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  transition:background .15s,color .15s;
+}
+.expand-btn:hover,.row-act:hover{background:var(--surface2);color:#fff}
+.row-act-edit{color:var(--blue)}
+.row-act-del{color:var(--red)}
+.row-act-add{color:var(--green);font-size:13px;font-weight:700}
+
+/* Timeline row */
+.tl-row{
+  height:48px;display:grid;position:relative;
+  border-bottom:0.5px solid var(--sep);
+}
+.tl-row.substep{background:rgba(255,255,255,.02)}
+.tl-cell{border-right:0.5px solid rgba(84,84,88,.3)}
+.tl-cell.today-col{background:rgba(255,159,10,.04)}
+
+/* Gantt bar */
+.gantt-bar{
+  position:absolute;top:10px;height:28px;border-radius:6px;
+  display:flex;align-items:center;padding:0 8px;
+  font-size:11px;font-weight:600;color:#000;
+  cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+  transition:filter .15s,transform .1s;
+  z-index:5;box-shadow:0 2px 8px rgba(0,0,0,.4);
+}
+.gantt-bar:hover{filter:brightness(1.15);transform:scaleY(1.06)}
+.tl-row.substep .gantt-bar{top:14px;height:20px;border-radius:4px;font-size:10px}
+
+/* Today line */
+#today-line{
+  position:absolute;top:0;bottom:0;width:2px;
+  background:var(--accent);opacity:.7;pointer-events:none;z-index:6;
+  box-shadow:0 0 6px var(--accent);
+}
+
+/* ── BOTTOM SHEET ── */
+#sheet-overlay{
+  display:none;position:fixed;inset:0;z-index:500;
+  background:rgba(0,0,0,.6);
+}
+#sheet-overlay.open{display:flex;align-items:flex-end}
+#sheet{
+  width:100%;max-width:560px;margin:0 auto;
+  background:var(--surface);border-radius:20px 20px 0 0;
+  padding:20px 20px 32px;
+  transform:translateY(100%);transition:transform .35s cubic-bezier(0.25,0.46,0.45,0.94);
+}
+#sheet-overlay.open #sheet{transform:translateY(0)}
+.sheet-handle{width:36px;height:4px;border-radius:2px;background:var(--surface3);margin:0 auto 18px}
+.sheet-title{font-size:17px;font-weight:700;margin-bottom:20px}
+.field{margin-bottom:16px}
+.field label{display:block;font-size:12px;font-weight:600;letter-spacing:.6px;text-transform:uppercase;color:var(--text2);margin-bottom:6px}
+.field input[type=text],.field input[type=number]{
+  width:100%;padding:11px 14px;border-radius:10px;border:none;
+  background:var(--surface2);color:#fff;font-size:15px;font-family:inherit;
+  outline:none;transition:box-shadow .2s;
+}
+.field input:focus{box-shadow:0 0 0 2px var(--accent)}
+.color-row{display:flex;gap:10px;flex-wrap:wrap}
+.color-swatch{
+  width:28px;height:28px;border-radius:50%;cursor:pointer;
+  border:3px solid transparent;transition:border-color .15s,transform .15s;
+}
+.color-swatch.selected{border-color:#fff;transform:scale(1.15)}
+.sheet-actions{display:flex;gap:10px;margin-top:20px}
+.sheet-actions .btn{flex:1;justify-content:center}
+
+/* ── TOOLTIP ── */
+#tooltip{
+  position:fixed;z-index:600;
+  background:var(--surface);border:0.5px solid var(--sep);
+  border-radius:10px;padding:8px 12px;font-size:12px;
+  pointer-events:none;display:none;
+  box-shadow:0 4px 20px rgba(0,0,0,.5);
+  max-width:200px;
+}
+#tooltip strong{display:block;font-size:13px;margin-bottom:2px}
+#tooltip span{color:var(--text2)}
+
+/* ── CONFIRM DIALOG ── */
+#confirm-overlay{
+  display:none;position:fixed;inset:0;z-index:700;
+  background:rgba(0,0,0,.7);align-items:center;justify-content:center;
+}
+#confirm-overlay.open{display:flex}
+#confirm-box{
+  background:var(--surface);border-radius:16px;padding:24px;
+  max-width:320px;width:90%;text-align:center;
+}
+#confirm-box p{font-size:15px;margin-bottom:20px;color:var(--text2)}
+#confirm-box h3{font-size:17px;margin-bottom:8px}
+.confirm-btns{display:flex;gap:10px}
+.confirm-btns .btn{flex:1;justify-content:center}
+
+/* Drag indicator */
+.row-drag-over-top{border-top:2px solid var(--accent)!important}
+.row-drag-over-bottom{border-bottom:2px solid var(--accent)!important}
+</style>
+</head>
+<body>
+
+<div id="header">
+  <h1>📊 Gantt Chart</h1>
+  <div id="unit-pills">
+    <button class="unit-pill" data-unit="day" onclick="setUnit('day')">Day</button>
+    <button class="unit-pill" data-unit="week" onclick="setUnit('week')">Week</button>
+    <button class="unit-pill" data-unit="month" onclick="setUnit('month')">Month</button>
+    <button class="unit-pill" data-unit="quarter" onclick="setUnit('quarter')">Quarter</button>
+  </div>
+  <button class="btn btn-accent" onclick="openSheet('add-step')">+ Add Step</button>
+  <div id="export-wrap">
+    <button class="btn btn-ghost" onclick="toggleExportMenu()">⬇ Export</button>
+    <div id="export-menu">
+      <div class="export-item" onclick="exportPNG();toggleExportMenu()">🖼 PNG Image</div>
+      <div class="export-item" onclick="exportXLSX();toggleExportMenu()">📊 Excel (.xlsx)</div>
+    </div>
+  </div>
+  <button class="btn btn-ghost" onclick="confirmClearAll()">🗑 Clear All</button>
+</div>
+
+<div id="empty" style="display:none">
+  <div style="font-size:48px">📋</div>
+  <p>No steps yet. Add your first step to get started.</p>
+  <button class="btn btn-accent" onclick="openSheet('add-step')">+ Add Step</button>
+</div>
+
+<div id="chart-wrap" style="display:none">
+  <div id="chart-scroll-area">
+    <div id="label-col">
+      <div id="label-header">Step</div>
+      <div id="label-rows"></div>
+    </div>
+    <div id="timeline-area">
+      <div id="timeline-inner">
+        <div id="col-headers"></div>
+        <div id="timeline-rows"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Bottom Sheet -->
+<div id="sheet-overlay" onclick="sheetOverlayClick(event)">
+  <div id="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title" id="sheet-title">Add Step</div>
+    <div class="field">
+      <label>Name</label>
+      <input type="text" id="f-name" placeholder="Step name…">
+    </div>
+    <div class="field">
+      <label id="f-start-label">Start (offset from project start)</label>
+      <input type="number" id="f-start" min="0" value="0">
+    </div>
+    <div class="field">
+      <label id="f-dur-label">Duration</label>
+      <input type="number" id="f-dur" min="1" value="1">
+    </div>
+    <div class="field" id="color-field">
+      <label>Color</label>
+      <div class="color-row" id="color-row"></div>
+    </div>
+    <div class="sheet-actions">
+      <button class="btn btn-ghost" onclick="closeSheet()">Cancel</button>
+      <button class="btn btn-accent" id="sheet-save-btn" onclick="saveSheet()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm Dialog -->
+<div id="confirm-overlay" onclick="confirmOverlayClick(event)">
+  <div id="confirm-box">
+    <h3 id="confirm-title">Clear All Steps?</h3>
+    <p id="confirm-msg">This will remove all steps and substeps. This cannot be undone.</p>
+    <div class="confirm-btns">
+      <button class="btn btn-ghost" onclick="closeConfirm()">Cancel</button>
+      <button class="btn btn-danger" id="confirm-ok-btn" onclick="doConfirm()">Clear All</button>
+    </div>
+  </div>
+</div>
+
+<!-- Tooltip -->
+<div id="tooltip"></div>
+
+<script>
+// ── CONSTANTS ──
+const STORAGE_KEY = 'ganttgen-data';
+const COL_W = 48; // px per column
+
+const COLORS = [
+  '#ff9f0a', // orange (accent)
+  '#0a84ff', // blue
+  '#32d74b', // green
+  '#ff453a', // red
+  '#bf5af2', // purple
+  '#5ac8fa', // teal
+];
+
+// ── STATE ──
+let state = { unit: null, steps: [] };
+let sheetMode = null; // 'add-step' | 'edit-step' | 'add-sub' | 'edit-sub'
+let sheetStepId = null;
+let sheetSubId = null;
+let selectedColor = COLORS[0];
+let confirmCallback = null;
+
+// ── PERSISTENCE ──
+function loadData() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) state = JSON.parse(raw);
+  } catch {}
+}
+function saveData() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+// ── UNIT LABELS ──
+function getColLabel(unit, i) {
+  // i is 0-indexed column
+  if (unit === 'day') return String(i + 1);
+  if (unit === 'week') return 'W' + (i + 1);
+  if (unit === 'month') {
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return months[i % 12];
+  }
+  if (unit === 'quarter') return 'Q' + ((i % 4) + 1);
+  return String(i + 1);
+}
+
+function getUnitLabel(unit) {
+  return { day: 'Day', week: 'Week', month: 'Month', quarter: 'Quarter' }[unit] || unit;
+}
+
+function totalCols() {
+  let max = 10;
+  for (const s of state.steps) {
+    const end = s.start + s.duration;
+    if (end > max) max = end;
+    for (const sub of s.substeps || []) {
+      const subEnd = s.start + sub.start + sub.duration;
+      if (subEnd > max) max = subEnd;
+    }
+  }
+  return max;
+}
+
+// Today column index (0-based)
+function todayColIndex() {
+  const now = new Date();
+  if (state.unit === 'day') return 0; // always col 0 represents "today" if no project start date
+  return -1; // for simplicity, only show today marker on day unit
+}
+
+// ── RENDER ──
+function render() {
+  const hasSteps = state.steps.length > 0;
+  document.getElementById('empty').style.display = hasSteps ? 'none' : 'flex';
+  document.getElementById('chart-wrap').style.display = hasSteps ? 'flex' : 'none';
+
+  // Sync unit pills
+  document.querySelectorAll('.unit-pill').forEach(p => {
+    p.classList.toggle('active', p.dataset.unit === state.unit);
+  });
+
+  if (!hasSteps) return;
+
+  const cols = totalCols();
+  const gridCols = Array(cols).fill(`${COL_W}px`).join(' ');
+
+  // Build column headers
+  const hdrs = document.getElementById('col-headers');
+  hdrs.style.gridTemplateColumns = gridCols;
+  hdrs.innerHTML = '';
+  for (let i = 0; i < cols; i++) {
+    const d = document.createElement('div');
+    d.className = 'col-hdr';
+    d.textContent = getColLabel(state.unit, i);
+    hdrs.appendChild(d);
+  }
+
+  // Build rows
+  const labelRows = document.getElementById('label-rows');
+  const timelineRows = document.getElementById('timeline-rows');
+  labelRows.innerHTML = '';
+  timelineRows.innerHTML = '';
+
+  for (let si = 0; si < state.steps.length; si++) {
+    const step = state.steps[si];
+    const expanded = step._expanded !== false;
+
+    // Label row
+    const lr = document.createElement('div');
+    lr.className = 'row-label';
+    lr.dataset.si = si;
+    lr.draggable = true;
+    lr.innerHTML = `
+      <button class="expand-btn" onclick="toggleExpand(${si})" title="${expanded ? 'Collapse' : 'Expand'}">${(step.substeps || []).length > 0 ? (expanded ? '▾' : '▸') : '·'}</button>
+      <span class="row-name" contenteditable="true" onblur="renameStep(${si}, this.textContent)">${escHtml(step.name)}</span>
+      <button class="row-act row-act-add btn-sm" onclick="openSheet('add-sub',${si})" title="Add substep">+</button>
+      <button class="row-act row-act-edit" onclick="openSheet('edit-step',${si})" title="Edit">✎</button>
+      <button class="row-act row-act-del" onclick="deleteStep(${si})" title="Delete">✕</button>
+    `;
+    setupDrag(lr, si);
+    labelRows.appendChild(lr);
+
+    // Timeline row
+    const tr = buildTimelineRow(step, cols, gridCols, false, si, -1);
+    timelineRows.appendChild(tr);
+
+    // Substeps
+    if (expanded) {
+      for (let subi = 0; subi < (step.substeps || []).length; subi++) {
+        const sub = step.substeps[subi];
+        const slr = document.createElement('div');
+        slr.className = 'row-label substep';
+        slr.innerHTML = `
+          <span style="width:22px;flex-shrink:0"></span>
+          <span class="row-name" contenteditable="true" onblur="renameSub(${si},${subi},this.textContent)">${escHtml(sub.name)}</span>
+          <button class="row-act row-act-edit" onclick="openSheet('edit-sub',${si},${subi})" title="Edit">✎</button>
+          <button class="row-act row-act-del" onclick="deleteSubstep(${si},${subi})" title="Delete">✕</button>
+        `;
+        labelRows.appendChild(slr);
+
+        const str = buildTimelineRow(sub, cols, gridCols, true, si, subi, step.start, step.color);
+        timelineRows.appendChild(str);
+      }
+    }
+  }
+
+  // Sync scroll between label-rows and timeline-rows
+  syncScroll();
+}
+
+function buildTimelineRow(item, cols, gridCols, isSub, si, subi, parentStart = 0, parentColor = null) {
+  const tr = document.createElement('div');
+  tr.className = 'tl-row' + (isSub ? ' substep' : '');
+  tr.style.gridTemplateColumns = gridCols;
+
+  // Cell backgrounds
+  for (let i = 0; i < cols; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'tl-cell';
+    tr.appendChild(cell);
+  }
+
+  // Bar
+  const barStart = isSub ? parentStart + item.start : item.start;
+  const barDur = item.duration;
+  const color = isSub ? (parentColor || COLORS[0]) : (item.color || COLORS[0]);
+
+  const bar = document.createElement('div');
+  bar.className = 'gantt-bar';
+  bar.style.left = (barStart * COL_W + 2) + 'px';
+  bar.style.width = (barDur * COL_W - 4) + 'px';
+  bar.style.background = color;
+  bar.textContent = item.name;
+  bar.addEventListener('mouseenter', e => showTooltip(e, item, isSub ? getUnitLabel(state.unit) : null, barStart, barDur));
+  bar.addEventListener('mousemove', e => moveTooltip(e));
+  bar.addEventListener('mouseleave', hideTooltip);
+  bar.addEventListener('click', () => isSub ? openSheet('edit-sub', si, subi) : openSheet('edit-step', si));
+  tr.appendChild(bar);
+
+  return tr;
+}
+
+let _scrollBound = false;
+function syncScroll() {
+  if (_scrollBound) return;
+  _scrollBound = true;
+  const lr = document.getElementById('label-rows');
+  const tr = document.getElementById('timeline-rows');
+  lr.addEventListener('scroll', () => { tr.scrollTop = lr.scrollTop; });
+  tr.addEventListener('scroll', () => { lr.scrollTop = tr.scrollTop; });
+}
+
+// ── TOOLTIP ──
+const tip = document.getElementById('tooltip');
+function showTooltip(e, item, unitLabel, barStart, barDur) {
+  const u = getUnitLabel(state.unit);
+  tip.innerHTML = `<strong>${escHtml(item.name)}</strong><span>Start: ${u} ${barStart + 1} &nbsp;·&nbsp; Duration: ${barDur} ${u}${barDur !== 1 ? 's' : ''}</span>`;
+  tip.style.display = 'block';
+  moveTooltip(e);
+}
+function moveTooltip(e) {
+  let x = e.clientX + 12, y = e.clientY - 40;
+  if (x + 220 > window.innerWidth) x = e.clientX - 230;
+  tip.style.left = x + 'px';
+  tip.style.top = y + 'px';
+}
+function hideTooltip() { tip.style.display = 'none'; }
+
+// ── UNIT ──
+function setUnit(u) {
+  state.unit = u;
+  saveData();
+  render();
+}
+
+// ── EXPAND ──
+function toggleExpand(si) {
+  const s = state.steps[si];
+  s._expanded = s._expanded === false ? true : false;
+  render();
+}
+
+// ── RENAME ──
+function renameStep(si, val) {
+  state.steps[si].name = val.trim() || state.steps[si].name;
+  saveData();
+}
+function renameSub(si, subi, val) {
+  state.steps[si].substeps[subi].name = val.trim() || state.steps[si].substeps[subi].name;
+  saveData();
+}
+
+// ── SHEET ──
+function openSheet(mode, stepId, subId) {
+  sheetMode = mode;
+  sheetStepId = stepId ?? null;
+  sheetSubId = subId ?? null;
+
+  const isSub = mode === 'add-sub' || mode === 'edit-sub';
+  const isEdit = mode === 'edit-step' || mode === 'edit-sub';
+
+  document.getElementById('sheet-title').textContent =
+    mode === 'add-step' ? 'Add Step' :
+    mode === 'edit-step' ? 'Edit Step' :
+    mode === 'add-sub' ? 'Add Substep' : 'Edit Substep';
+
+  const u = getUnitLabel(state.unit);
+  document.getElementById('f-start-label').textContent = isSub
+    ? `Start (offset from parent step, in ${u}s)`
+    : `Start (offset from project start, in ${u}s)`;
+  document.getElementById('f-dur-label').textContent = `Duration (in ${u}s)`;
+
+  document.getElementById('color-field').style.display = isSub ? 'none' : 'block';
+
+  // Default values
+  let name = '', start = 0, dur = 1, color = COLORS[0];
+
+  if (isEdit && mode === 'edit-step') {
+    const s = state.steps[stepId];
+    name = s.name; start = s.start; dur = s.duration; color = s.color || COLORS[0];
+  } else if (isEdit && mode === 'edit-sub') {
+    const sub = state.steps[stepId].substeps[subId];
+    name = sub.name; start = sub.start; dur = sub.duration;
+  } else if (mode === 'add-sub') {
+    // default start after last substep
+    const subs = state.steps[stepId].substeps || [];
+    if (subs.length) {
+      const last = subs[subs.length - 1];
+      start = last.start + last.duration;
+    }
+  } else if (mode === 'add-step') {
+    // default start after last step
+    if (state.steps.length) {
+      const last = state.steps[state.steps.length - 1];
+      start = last.start + last.duration;
+    }
+  }
+
+  document.getElementById('f-name').value = name;
+  document.getElementById('f-start').value = start;
+  document.getElementById('f-dur').value = dur;
+  selectedColor = color;
+  buildColorSwatches();
+
+  document.getElementById('sheet-overlay').classList.add('open');
+  setTimeout(() => document.getElementById('f-name').focus(), 350);
+}
+
+function buildColorSwatches() {
+  const row = document.getElementById('color-row');
+  row.innerHTML = '';
+  COLORS.forEach(c => {
+    const s = document.createElement('div');
+    s.className = 'color-swatch' + (c === selectedColor ? ' selected' : '');
+    s.style.background = c;
+    s.onclick = () => { selectedColor = c; buildColorSwatches(); };
+    row.appendChild(s);
+  });
+}
+
+function closeSheet() {
+  document.getElementById('sheet-overlay').classList.remove('open');
+}
+function sheetOverlayClick(e) {
+  if (e.target === document.getElementById('sheet-overlay')) closeSheet();
+}
+
+function saveSheet() {
+  const name = document.getElementById('f-name').value.trim();
+  if (!name) { document.getElementById('f-name').focus(); return; }
+  const start = Math.max(0, parseInt(document.getElementById('f-start').value) || 0);
+  const dur = Math.max(1, parseInt(document.getElementById('f-dur').value) || 1);
+
+  if (sheetMode === 'add-step') {
+    state.steps.push({ id: Date.now(), name, start, duration: dur, color: selectedColor, substeps: [], _expanded: true });
+  } else if (sheetMode === 'edit-step') {
+    Object.assign(state.steps[sheetStepId], { name, start, duration: dur, color: selectedColor });
+  } else if (sheetMode === 'add-sub') {
+    if (!state.steps[sheetStepId].substeps) state.steps[sheetStepId].substeps = [];
+    state.steps[sheetStepId].substeps.push({ id: Date.now(), name, start, duration: dur });
+  } else if (sheetMode === 'edit-sub') {
+    Object.assign(state.steps[sheetStepId].substeps[sheetSubId], { name, start, duration: dur });
+  }
+
+  saveData();
+  closeSheet();
+  render();
+}
+
+// ── DELETE ──
+function deleteStep(si) {
+  state.steps.splice(si, 1);
+  saveData(); render();
+}
+function deleteSubstep(si, subi) {
+  state.steps[si].substeps.splice(subi, 1);
+  saveData(); render();
+}
+
+// ── CONFIRM DIALOG ──
+function confirmClearAll() {
+  document.getElementById('confirm-title').textContent = 'Clear All Steps?';
+  document.getElementById('confirm-msg').textContent = 'This will remove all steps and substeps. This cannot be undone.';
+  document.getElementById('confirm-ok-btn').textContent = 'Clear All';
+  confirmCallback = () => { state.steps = []; saveData(); render(); };
+  document.getElementById('confirm-overlay').classList.add('open');
+}
+function closeConfirm() { document.getElementById('confirm-overlay').classList.remove('open'); }
+function doConfirm() { closeConfirm(); if (confirmCallback) confirmCallback(); confirmCallback = null; }
+function confirmOverlayClick(e) { if (e.target === document.getElementById('confirm-overlay')) closeConfirm(); }
+
+// ── EXPORT MENU ──
+function toggleExportMenu() {
+  document.getElementById('export-menu').classList.toggle('open');
+}
+document.addEventListener('click', e => {
+  const wrap = document.getElementById('export-wrap');
+  if (!wrap.contains(e.target)) document.getElementById('export-menu').classList.remove('open');
+});
+
+// ── EXPORT PNG ──
+async function exportPNG() {
+  const cols = totalCols();
+  const steps = state.steps;
+  const ROW_H = 48;
+  const HDR_H = 44;
+  const LABEL_W = 220;
+  const allRows = [];
+  for (const s of steps) {
+    allRows.push({ item: s, isSub: false, parentStart: 0 });
+    if (s._expanded !== false) {
+      for (const sub of s.substeps || []) allRows.push({ item: sub, isSub: true, parentStart: s.start, parentColor: s.color });
+    }
+  }
+  const totalH = HDR_H + allRows.length * ROW_H + 20;
+  const totalW = LABEL_W + cols * COL_W + 20;
+
+  const canvas = document.createElement('canvas');
+  const dpr = window.devicePixelRatio || 2;
+  canvas.width = totalW * dpr;
+  canvas.height = totalH * dpr;
+  canvas.style.width = totalW + 'px';
+  canvas.style.height = totalH + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  // Background
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, totalW, totalH);
+
+  // Header bg
+  ctx.fillStyle = '#1c1c1e';
+  ctx.fillRect(0, 0, totalW, HDR_H);
+
+  // Col headers
+  ctx.font = '600 11px -apple-system, SF Pro Display, sans-serif';
+  ctx.fillStyle = 'rgba(235,235,245,0.6)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i < cols; i++) {
+    const x = LABEL_W + i * COL_W + COL_W / 2;
+    ctx.fillText(getColLabel(state.unit, i), x, HDR_H / 2);
+    // col separator
+    ctx.strokeStyle = 'rgba(84,84,88,0.3)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(LABEL_W + (i + 1) * COL_W, 0);
+    ctx.lineTo(LABEL_W + (i + 1) * COL_W, totalH);
+    ctx.stroke();
+  }
+
+  // Label col header
+  ctx.fillStyle = 'rgba(235,235,245,0.6)';
+  ctx.textAlign = 'left';
+  ctx.fillText('STEP', 16, HDR_H / 2);
+
+  // Rows
+  for (let ri = 0; ri < allRows.length; ri++) {
+    const { item, isSub, parentStart, parentColor } = allRows[ri];
+    const y = HDR_H + ri * ROW_H;
+
+    // Row bg
+    if (isSub) { ctx.fillStyle = 'rgba(255,255,255,0.02)'; ctx.fillRect(0, y, totalW, ROW_H); }
+
+    // Row separator
+    ctx.strokeStyle = 'rgba(84,84,88,0.65)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, y + ROW_H);
+    ctx.lineTo(totalW, y + ROW_H);
+    ctx.stroke();
+
+    // Label
+    ctx.font = isSub ? '400 12px -apple-system' : '500 13px -apple-system';
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const lx = isSub ? 36 : 14;
+    ctx.fillText(item.name, lx, y + ROW_H / 2, LABEL_W - lx - 8);
+
+    // Bar
+    const barStart = isSub ? parentStart + item.start : item.start;
+    const bx = LABEL_W + barStart * COL_W + 2;
+    const bw = item.duration * COL_W - 4;
+    const bh = isSub ? 20 : 28;
+    const by = y + (ROW_H - bh) / 2;
+    const color = isSub ? (parentColor || COLORS[0]) : (item.color || COLORS[0]);
+
+    ctx.fillStyle = color;
+    roundRect(ctx, bx, by, bw, bh, isSub ? 4 : 6);
+    ctx.fill();
+
+    // Bar label
+    ctx.fillStyle = '#000';
+    ctx.font = `600 ${isSub ? 10 : 11}px -apple-system`;
+    ctx.textAlign = 'left';
+    ctx.fillText(item.name, bx + 8, by + bh / 2, bw - 12);
+  }
+
+  // Label col border
+  ctx.strokeStyle = 'rgba(84,84,88,0.65)';
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.moveTo(LABEL_W, 0);
+  ctx.lineTo(LABEL_W, totalH);
+  ctx.stroke();
+
+  // Download
+  const a = document.createElement('a');
+  a.download = 'gantt-chart.png';
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+// ── EXPORT XLSX ──
+function exportXLSX() {
+  const cols = totalCols();
+  const u = getUnitLabel(state.unit);
+
+  // Build rows array: [label, col0, col1, ...]
+  const dataRows = [];
+
+  // Header row
+  const hdrRow = ['Step / Substep'];
+  for (let i = 0; i < cols; i++) hdrRow.push(getColLabel(state.unit, i));
+  dataRows.push(hdrRow);
+
+  for (const step of state.steps) {
+    const row = [step.name];
+    for (let i = 0; i < cols; i++) {
+      const inBar = i >= step.start && i < step.start + step.duration;
+      row.push(inBar ? '█' : '');
+    }
+    dataRows.push(row);
+
+    for (const sub of step.substeps || []) {
+      const srow = ['  ' + sub.name]; // indent
+      const absStart = step.start + sub.start;
+      for (let i = 0; i < cols; i++) {
+        const inBar = i >= absStart && i < absStart + sub.duration;
+        srow.push(inBar ? '▒' : '');
+      }
+      dataRows.push(srow);
+    }
+  }
+
+  // Build SpreadsheetML XML
+  const colHexMap = {};
+  for (const step of state.steps) {
+    const hex = (step.color || COLORS[0]).replace('#', '').toUpperCase();
+    colHexMap[step.name] = hex;
+  }
+
+  // Map color hex to fill index (for styles)
+  const usedColors = [...new Set(state.steps.map(s => (s.color || COLORS[0]).replace('#', '').toUpperCase()))];
+  const fillIndexBase = 2; // 0=none,1=gray reserved in xlsx
+  // fills: index 0=none, 1=gray(reserved), 2+ = our colors
+  const fills = usedColors.map((hex, i) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${hex}"/></patternFill></fill>`);
+  const fillXml = `<fills count="${fills.length + 2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fills.join('')}</fills>`;
+
+  function getFillIdx(stepName) {
+    const hex = colHexMap[stepName];
+    if (!hex) return 0;
+    const idx = usedColors.indexOf(hex);
+    return idx >= 0 ? idx + fillIndexBase : 0;
+  }
+
+  // CellRef helper
+  function colLetter(c) {
+    let s = '';
+    c++;
+    while (c > 0) { s = String.fromCharCode(65 + (c - 1) % 26) + s; c = Math.floor((c - 1) / 26); }
+    return s;
+  }
+
+  // Style indices: 0=default, 1=header, 2+=step fills
+  // xf entries:
+  // 0: default
+  // 1: header (bold)
+  // 2..n: one per usedColor fill
+  const numFills = usedColors.length;
+  const cellXfs = [
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>',                       // 0 default
+    '<xf numFmtId="0" fontId="1" fillId="0" borderId="0"/>',                       // 1 bold header
+    ...usedColors.map((_, i) => `<xf numFmtId="0" fontId="0" fillId="${i + fillIndexBase}" borderId="0" applyFill="1"/>`),
+  ];
+
+  // Build shared strings (avoid inline strings for compatibility)
+  const strings = [];
+  const strIdx = (s) => { let i = strings.indexOf(s); if (i < 0) { i = strings.length; strings.push(s); } return i; };
+
+  // Build cell XML for each row
+  const rowsXml = dataRows.map((row, ri) => {
+    const cells = row.map((val, ci) => {
+      const ref = colLetter(ci) + (ri + 1);
+      const isHeader = ri === 0;
+      const isFilled = typeof val === 'string' && (val === '█' || val === '▒');
+
+      let styleIdx = 0;
+      if (isHeader) styleIdx = 1;
+      else if (isFilled && ri > 0) {
+        // Find which step this row belongs to
+        let rowStep = null;
+        let rCount = 1; // skip header
+        for (const step of state.steps) {
+          if (rCount === ri) { rowStep = step; break; }
+          rCount++;
+          for (const sub of step.substeps || []) { if (rCount === ri) { rowStep = step; break; } rCount++; }
+          if (rowStep) break;
+        }
+        if (rowStep) styleIdx = getFillIdx(rowStep.name);
+      }
+
+      const si = strIdx(String(val));
+      return `<c r="${ref}" t="s" s="${styleIdx}"><v>${si}</v></c>`;
+    });
+    return `<row r="${ri + 1}">${cells.join('')}</row>`;
+  }).join('');
+
+  const sharedStringsXml = `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${strings.length}" uniqueCount="${strings.length}">${strings.map(s => `<si><t>${escXml(s)}</t></si>`).join('')}</sst>`;
+
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="2">
+  <font><sz val="11"/><name val="Calibri"/></font>
+  <font><b/><sz val="11"/><name val="Calibri"/></font>
+</fonts>
+${fillXml}
+<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="${cellXfs.length}">${cellXfs.join('')}</cellXfs>
+</styleSheet>`;
+
+  const sheetXml = `<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<sheetData>${rowsXml}</sheetData>
+</worksheet>`;
+
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheets><sheet name="Gantt Chart" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`;
+
+  const workbookRels = `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>
+<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>`;
+
+  const topRels = `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+
+  // Build ZIP using a simple approach — we'll use a micro zip writer
+  const zip = buildZip([
+    { name: '[Content_Types].xml', data: contentTypes },
+    { name: '_rels/.rels', data: topRels },
+    { name: 'xl/workbook.xml', data: workbookXml },
+    { name: 'xl/_rels/workbook.xml.rels', data: workbookRels },
+    { name: 'xl/worksheets/sheet1.xml', data: sheetXml },
+    { name: 'xl/sharedStrings.xml', data: sharedStringsXml },
+    { name: 'xl/styles.xml', data: stylesXml },
+  ]);
+
+  const blob = new Blob([zip], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const a = document.createElement('a');
+  a.download = 'gantt-chart.xlsx';
+  a.href = URL.createObjectURL(blob);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// Minimal ZIP builder (no compression, stored only)
+function buildZip(files) {
+  const enc = new TextEncoder();
+  const parts = [];
+  const centralDir = [];
+  let offset = 0;
+
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const data = enc.encode(f.data);
+    const crc = crc32(data);
+    const now = dosDateTime();
+
+    // Local file header
+    const lhdr = new DataView(new ArrayBuffer(30 + name.length));
+    lhdr.setUint32(0, 0x04034b50, true);  // sig
+    lhdr.setUint16(4, 20, true);            // version
+    lhdr.setUint16(6, 0, true);             // flags
+    lhdr.setUint16(8, 0, true);             // compression (stored)
+    lhdr.setUint16(10, now.time, true);
+    lhdr.setUint16(12, now.date, true);
+    lhdr.setUint32(14, crc, true);
+    lhdr.setUint32(18, data.length, true);
+    lhdr.setUint32(22, data.length, true);
+    lhdr.setUint16(26, name.length, true);
+    lhdr.setUint16(28, 0, true);
+    new Uint8Array(lhdr.buffer, 30).set(name);
+
+    parts.push(new Uint8Array(lhdr.buffer), data);
+
+    // Central dir entry
+    const cde = new DataView(new ArrayBuffer(46 + name.length));
+    cde.setUint32(0, 0x02014b50, true);
+    cde.setUint16(4, 20, true);
+    cde.setUint16(6, 20, true);
+    cde.setUint16(8, 0, true);
+    cde.setUint16(10, 0, true);
+    cde.setUint16(12, now.time, true);
+    cde.setUint16(14, now.date, true);
+    cde.setUint32(16, crc, true);
+    cde.setUint32(20, data.length, true);
+    cde.setUint32(24, data.length, true);
+    cde.setUint16(28, name.length, true);
+    cde.setUint16(30, 0, true);
+    cde.setUint16(32, 0, true);
+    cde.setUint16(34, 0, true);
+    cde.setUint16(36, 0, true);
+    cde.setUint32(38, 0, true);
+    cde.setUint32(42, offset, true);
+    new Uint8Array(cde.buffer, 46).set(name);
+    centralDir.push(new Uint8Array(cde.buffer));
+
+    offset += 30 + name.length + data.length;
+  }
+
+  const cdSize = centralDir.reduce((s, b) => s + b.length, 0);
+  const eocd = new DataView(new ArrayBuffer(22));
+  eocd.setUint32(0, 0x06054b50, true);
+  eocd.setUint16(4, 0, true);
+  eocd.setUint16(6, 0, true);
+  eocd.setUint16(8, files.length, true);
+  eocd.setUint16(10, files.length, true);
+  eocd.setUint32(12, cdSize, true);
+  eocd.setUint32(16, offset, true);
+  eocd.setUint16(20, 0, true);
+
+  const allParts = [...parts, ...centralDir, new Uint8Array(eocd.buffer)];
+  const total = allParts.reduce((s, b) => s + b.length, 0);
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const p of allParts) { out.set(p, pos); pos += p.length; }
+  return out;
+}
+
+function crc32(data) {
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < data.length; i++) {
+    crc ^= data[i];
+    for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (crc & 1 ? 0xEDB88320 : 0);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+function dosDateTime() {
+  const d = new Date();
+  const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  return { date, time };
+}
+
+function escXml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function escHtml(s) { return escXml(s); }
+
+// ── DRAG TO REORDER ──
+let dragSrc = null;
+function setupDrag(el, si) {
+  el.addEventListener('dragstart', e => { dragSrc = si; e.dataTransfer.effectAllowed = 'move'; });
+  el.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('row-drag-over-bottom'); });
+  el.addEventListener('dragleave', () => el.classList.remove('row-drag-over-bottom'));
+  el.addEventListener('drop', e => {
+    e.preventDefault();
+    el.classList.remove('row-drag-over-bottom');
+    if (dragSrc === null || dragSrc === si) return;
+    const moved = state.steps.splice(dragSrc, 1)[0];
+    state.steps.splice(si, 0, moved);
+    dragSrc = null;
+    saveData(); render();
+  });
+  el.addEventListener('dragend', () => { dragSrc = null; document.querySelectorAll('.row-drag-over-bottom,.row-drag-over-top').forEach(e => e.classList.remove('row-drag-over-bottom','row-drag-over-top')); });
+}
+
+// ── KEYBOARD: Enter saves sheet ──
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && document.getElementById('sheet-overlay').classList.contains('open')) {
+    if (document.activeElement.tagName !== 'BUTTON') saveSheet();
+  }
+  if (e.key === 'Escape') {
+    closeSheet();
+    closeConfirm();
+    document.getElementById('export-menu').classList.remove('open');
+  }
+});
+
+// ── APP ICON (iOS Home Screen) ──
+function generateAppIcon() {
+  const size = 180;
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const ctx = c.getContext('2d');
+
+  // Rounded rect clip (iOS does this automatically but helps canvas preview)
+  const r = 38;
+  ctx.beginPath();
+  ctx.moveTo(r, 0); ctx.lineTo(size - r, 0);
+  ctx.quadraticCurveTo(size, 0, size, r);
+  ctx.lineTo(size, size - r);
+  ctx.quadraticCurveTo(size, size, size - r, size);
+  ctx.lineTo(r, size); ctx.quadraticCurveTo(0, size, 0, size - r);
+  ctx.lineTo(0, r); ctx.quadraticCurveTo(0, 0, r, 0);
+  ctx.closePath();
+  ctx.clip();
+
+  // Deep background gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, size);
+  bg.addColorStop(0, '#1a1a2e');
+  bg.addColorStop(1, '#0d0d14');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle radial glow (orange, top-left)
+  const glow = ctx.createRadialGradient(40, 40, 0, 40, 40, 100);
+  glow.addColorStop(0, 'rgba(255,159,10,0.18)');
+  glow.addColorStop(1, 'rgba(255,159,10,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, size, size);
+
+  // Draw mini Gantt bars
+  // Layout: label col 30px, bars start at x=36, row height 22, gap 8
+  const bars = [
+    { y: 34,  w: 72,  x: 36,  color: '#ff9f0a' },  // orange, long
+    { y: 64,  w: 96,  x: 62,  color: '#0a84ff' },   // blue, longest
+    { y: 94,  w: 44,  x: 36,  color: '#32d74b' },   // green, short
+    { y: 124, w: 60,  x: 72,  color: '#bf5af2' },   // purple, medium
+  ];
+
+  const barH = 16;
+  const barR = 5;
+
+  // Row track lines (subtle)
+  bars.forEach(b => {
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    roundRectFill(ctx, 10, b.y - 2, size - 20, barH + 4, 6);
+  });
+
+  // Label dots
+  bars.forEach(b => {
+    ctx.fillStyle = b.color;
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath();
+    ctx.arc(20, b.y + barH / 2, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+
+  // Bars with glow
+  bars.forEach(b => {
+    // Glow shadow
+    ctx.shadowColor = b.color;
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = b.color;
+    roundRectFill(ctx, b.x, b.y, b.w, barH, barR);
+    ctx.shadowBlur = 0;
+  });
+
+  // Vertical grid lines (faint)
+  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+  ctx.lineWidth = 1;
+  for (let x = 36; x < size - 10; x += 24) {
+    ctx.beginPath();
+    ctx.moveTo(x, 26);
+    ctx.lineTo(x, size - 26);
+    ctx.stroke();
+  }
+
+  // "GANTT" label at bottom
+  ctx.fillStyle = 'rgba(235,235,245,0.45)';
+  ctx.font = '600 13px -apple-system, SF Pro Display, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.letterSpacing = '2px';
+  ctx.fillText('GANTT', size / 2, size - 16);
+
+  document.getElementById('app-icon').href = c.toDataURL('image/png');
+}
+
+function roundRectFill(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// ── INIT ──
+loadData();
+if (!state.unit) state.unit = 'week';
+render();
+generateAppIcon();
+</script>
+</body>
+</html>
